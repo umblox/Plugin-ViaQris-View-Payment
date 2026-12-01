@@ -1,2 +1,2 @@
 # Plugin-ViaQris-View-Payment
-plugin for phpnuxbill
+plugin for phpnuxbill/system/plugin/
