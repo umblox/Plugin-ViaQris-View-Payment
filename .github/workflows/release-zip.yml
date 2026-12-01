@@ -1,0 +1,103 @@
+name: Build PHPNuxBill ViaQRIS ZIP Package
+
+on:
+  push:
+    branches:
+      - 'master'
+    paths:
+      - 'plugin/**'
+      - 'paymentgateway/**'
+      - '.github/workflows/release-zip.yml'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag rilis opsional (contoh: v1.1.0). Kosongkan untuk memperbarui rilis latest'
+        required: false
+        default: ''
+        type: string
+      publish_release:
+        description: 'Publikasikan file ZIP ke GitHub Releases'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-zip:
+    name: Package Plugin Manager ZIP
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Required Folders & Build Clean Root ZIP
+        run: |
+          if [ ! -f "plugin/viaqris.php" ] || [ ! -f "plugin/ui/viaqris_view_payment.tpl" ]; then
+            echo "::error::Struktur folder plugin/ belum lengkap!"
+            exit 1
+          fi
+          if [ ! -f "paymentgateway/viaqris.php" ] || [ ! -f "paymentgateway/ui/viaqris.tpl" ]; then
+            echo "::error::Struktur folder paymentgateway/ belum lengkap!"
+            exit 1
+          fi
+
+          mkdir -p dist
+          # Buat arsip ZIP dengan folder plugin/ dan paymentgateway/ langsung di ROOT ZIP
+          # (wajib sesuai parser Upload ZIP di system/controllers/pluginmanager.php PHPNuxBill)
+          zip -r "dist/viaqris-phpnuxbill.zip" plugin paymentgateway \
+            -x "*/.DS_Store" "*/Thumbs.db" "*.bak"
+
+          echo "==> Isi paket dist/viaqris-phpnuxbill.zip:"
+          unzip -l "dist/viaqris-phpnuxbill.zip"
+
+      - name: Upload ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: viaqris-phpnuxbill-zip
+          path: dist/viaqris-phpnuxbill.zip
+          retention-days: 30
+
+      - name: Determine Release Tag
+        if: >-
+          (github.event_name == 'push') ||
+          (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+            TITLE="ViaQRIS All-in-One ${TAG}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+            TITLE="ViaQRIS All-in-One ${TAG}"
+          else
+            TAG="latest"
+            TITLE="ViaQRIS All-in-One (Latest Master)"
+          fi
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "RELEASE_TITLE=${TITLE}" >> "$GITHUB_ENV"
+
+      - name: Publish Clean ZIP to GitHub Releases
+        if: env.RELEASE_TAG != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TITLE }}
+          make_latest: true
+          generate_release_notes: true
+          body: |
+            Paket instalasi gabungan **ViaQRIS Payment Gateway + View Payment Plugin** untuk **PHPNuxBill**.
+
+            ### Cara Instalasi via Plugin Manager PHPNuxBill
+            1. **Upload ZIP (1-Klik):** Unduh file `viaqris-phpnuxbill.zip` di bawah ini (jangan memakai tombol *Source code (zip)*), lalu unggah lewat menu **Settings → Plugin Manager → Upload Zip**.
+            2. **Input URL GitHub:** Masukkan URL repositori utama (tanpa garis miring di akhir) pada kolom **GitHub URL** di Plugin Manager.
+          files: |
+            dist/viaqris-phpnuxbill.zip
